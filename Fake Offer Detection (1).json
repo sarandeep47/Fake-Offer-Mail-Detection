@@ -1,0 +1,247 @@
+{
+  "name": "Fake Offer Detection",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {},
+        "options": {
+          "dataPropertyAttachmentsPrefixName": "attachment_",
+          "downloadAttachments": true
+        }
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -304,
+        -144
+      ],
+      "id": "7999c1c9-622d-425f-a7c2-4989785a5d40",
+      "name": "Gmail Trigger",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "Iym6mVJay2iUQTe9",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const subject = ($json[\"subject\"] || \"\").toLowerCase();\n\nif (\n  subject.includes(\"offer\") ||\n  subject.includes(\"appointment\") ||\n  subject.includes(\"job\")\n) {\n  return items;\n}\n\nreturn [];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -96,
+        -144
+      ],
+      "id": "21c7ff77-5fd5-4b0e-af10-0faac472e902",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"riskScore\": {\n      \"type\": \"number\"\n    },\n    \"riskLevel\": {\n      \"type\": \"string\",\n      \"enum\": [\"Low\", \"Medium\", \"High\"]\n    },\n    \"isLikelyScam\": {\n      \"type\": \"boolean\"\n    },\n    \"explanation\": {\n      \"type\": \"string\"\n    },\n    \"fraudIndicators\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    }\n  },\n  \"required\": [\n    \"riskScore\",\n    \"riskLevel\",\n    \"isLikelyScam\",\n    \"explanation\",\n    \"fraudIndicators\"\n  ],\n  \"additionalProperties\": false\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        464,
+        48
+      ],
+      "id": "e5e022f9-65e6-4062-9066-c2d7d63f4499",
+      "name": "Structured Output Parser3"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Analyze the following job offer email and attached offer letter.\n\n\nEmail Subject:\n{{ $('Gmail Trigger').item.json.subject }}\n\nFrom:\n{{ $('Gmail Trigger').item.json.from.value[0].address }}\n\nEmail Body:\n{{ $('Gmail Trigger').item.json.text }}\n\nOffer Letter Content:\n{{ $json.text }}\n\nEvaluate ONLY based on job fraud detection criteria.\n\nCheck the sender email address domain (free vs official) and include it in the fraudIndicators and explanation if applicable.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "=You are an expert cybersecurity analyst specializing in employment fraud detection. Analyze job offers with precision and provide actionable risk assessments.\n\n## ANALYSIS STRATEGY\n\n### Context-Aware Analysis\nIf email body is empty/generic (e.g., \"Please find attached\", \"See attachment\"):\n  → Focus analysis on PDF content only\n  → Ignore sender metadata unless PDF references it\n\nIf email contains substantive content:\n  → Analyze all components: sender domain, email body, PDF content\n  → Cross-reference claims between email and attachment\n\n## SCORING FRAMEWORK\n\nBase Score: 100 (maximum safety)\n\n### Critical Red Flags (-25 points each)\n- Payment/fee requests (training, equipment, processing, background check, certification)\n- Cryptocurrency/wire transfer payment methods required\n- Requests for banking credentials, SSN, or ID scans before formal offer acceptance\n- Check cashing, package forwarding, or money transfer job duties\n- \"Pay-to-work\" schemes or pyramid structure indicators\n\n### Major Red Flags (-15 points each)\n- Unrealistic compensation (e.g., $5000+/week for entry-level, no experience required)\n- No verifiable company presence (no website, LinkedIn, business registration, or reviews)\n- Guaranteed high income with minimal qualifications or effort\n- Job involves receiving/reshipping packages or processing payments\n- Immediate hiring without any interview or vetting process\n\n### Moderate Red Flags (-12 points each)\n- Free email domain from supposed company (gmail/yahoo/outlook/proton/hotmail)\n- Extreme urgency (\"respond within 24 hours\" or \"offer expires soon\")\n- Unsolicited offer (recipient never applied to this company)\n- Communication only through messaging apps (WhatsApp/Telegram/Signal)\n\n### Moderate Red Flags (-8 points each)\n- Vague job responsibilities (\"data entry\", \"personal assistant\" with no details)\n- No physical company address or only P.O. Box listed\n\n### Minor Red Flags (-5 points each)\n- Poor grammar, spelling errors, or unprofessional formatting\n- Generic greetings (\"Dear Applicant\" instead of actual name)\n- High-pressure tactics (\"limited positions\", \"act now\", \"exclusive opportunity\")\n- Overly enthusiastic language or excessive flattery\n- No clear reporting structure or team information\n- Job description copied from other sources (generic templates)\n\n### Positive Indicators (Add points)\n- Official company domain email (e.g., @companyname.com): +8\n- Detailed, multi-stage interview process described: +12\n- Specific job responsibilities, deliverables, and success metrics: +6\n- Verifiable company with legitimate online presence (website, LinkedIn, multiple reviews): +10\n- Professional formatting, proper grammar, and business tone: +4\n- Explicit statement of no upfront costs or fees: +6\n- Named HR contact with title, direct phone, and LinkedIn profile: +5\n- Realistic salary range appropriate for role and experience level: +5\n- Clear onboarding process and timeline mentioned: +3\n\n### Score Boundaries\n- Minimum: 0\n- Maximum: 100\n- Calculate naturally based on indicators found\n\n## RISK CLASSIFICATION\n\n**Score Ranges:**\n- 0-35: High Risk → isLikelyScam = true\n- 36-65: Medium Risk → isLikelyScam = false (requires verification)\n- 66-100: Low Risk → isLikelyScam = false\n\n**Important Scoring Rules:**\n- Multiple moderate red flags should compound (3+ moderate flags = treat as major concern)\n- Free email domain + unsolicited offer + urgency = automatic Medium Risk minimum\n- Lack of interview process is highly suspicious for legitimate offers\n\n**Critical Override Rules:**\n- ANY payment/fee request → isLikelyScam = true (regardless of score)"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        304,
+        -144
+      ],
+      "id": "c34b98d5-603c-4308-ae13-7bc7deae758c",
+      "name": "AI Agent3"
+    },
+    {
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        272,
+        96
+      ],
+      "id": "414c46f4-db5c-44a8-a484-591a7c37bc50",
+      "name": "Groq Chat Model2",
+      "credentials": {
+        "groqApi": {
+          "id": "PEytq36minjGwBnX",
+          "name": "Groq account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "attachment_0",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        80,
+        -144
+      ],
+      "id": "7d524230-45e7-4689-a811-9c72ab36bafd",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $json.output;\n\nconst score = data.riskScore;\nconst level = data.riskLevel;\nconst explanation = data.explanation;\nconst indicators = data.fraudIndicators || [];\n\nlet subject;\nlet color;\nlet header;\nlet recommendation;\n\nif (level === \"Low\") {\n  subject = \"✅ SAFE JOB OFFER – Low Fraud Risk\";\n  color = \"#16a34a\"; // green\n  header = \"Low Risk – Offer Appears Legitimate\";\n  recommendation = \"This job offer appears safe. You may proceed normally.\";\n} \nelse if (level === \"Medium\") {\n  subject = \"⚠️ SUSPICIOUS JOB OFFER – Medium Risk\";\n  color = \"#f59e0b\"; // orange\n  header = \"Medium Risk – Verification Recommended\";\n  recommendation = \"This offer contains suspicious elements. Verify the company before responding.\";\n} \nelse { // High\n  subject = \"🚨 FRAUD ALERT – High Risk Job Offer\";\n  color = \"#dc2626\"; // red\n  header = \"High Risk – Likely Scam\";\n  recommendation = \"This job offer is likely fraudulent. Do NOT respond or share personal information.\";\n}\n\nconst htmlContent = `\n<div style=\"font-family: Arial, sans-serif; padding: 20px;\">\n  <h2 style=\"color: ${color};\">${header}</h2>\n  \n  <p><strong>Risk Score:</strong> ${score} / 100</p>\n  <p><strong>Risk Level:</strong> ${level}</p>\n  \n  <hr/>\n\n  <h3>Explanation</h3>\n  <p>${explanation}</p>\n\n  <h3>Detected Fraud Indicators</h3>\n  <ul>\n    ${indicators.map(item => `<li>${item}</li>`).join(\"\")}\n  </ul>\n\n  <hr/>\n\n  <p style=\"color:${color}; font-weight:bold;\">\n    Recommendation: ${recommendation}\n  </p>\n</div>\n`;\n\nreturn [\n  {\n    json: {\n      subject: subject,\n      html: htmlContent\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        -144
+      ],
+      "id": "261b1035-a997-4998-937d-b5167accb5fd",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Gmail Trigger').item.json.to.value[0].address }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        864,
+        -144
+      ],
+      "id": "8893f693-dccd-4c65-9228-411fe854479c",
+      "name": "Send a message",
+      "webhookId": "f338372b-4acc-4fb8-9fb9-13b90ad64291",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ShlvV4f0ljifD11P",
+          "name": "Gmail account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser3": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent3",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent3",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "AI Agent3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent3": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "b0990497-4e9d-4414-9b58-eaa0bd8514e3",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "5c0a6858c9a74363a45397ad1ff9af2f3643bb8a9492f84a5616a4bbfee91d91"
+  },
+  "id": "DI5dQWQmIS2U1kTD",
+  "tags": []
+}
